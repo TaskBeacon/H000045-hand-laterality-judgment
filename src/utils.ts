@@ -1,3 +1,5 @@
+import { PythonRandom } from "psyflow-web";
+
 export const HAND_SIDES = ["left", "right"] as const;
 export const HAND_VIEWS = ["back", "palm"] as const;
 export const ORIENTATION_LABELS = ["upright", "medial", "lateral", "inverted"] as const;
@@ -44,26 +46,6 @@ const ORIENTATION_ROTATION_DEG: Record<string, number> = {
   "right:inverted": 180
 };
 
-function makeSeededRandom(seed: number): () => number {
-  let value = seed >>> 0;
-  return () => {
-    value = (value + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(value ^ (value >>> 15), 1 | value);
-    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffle<T>(items: T[], seed: number): T[] {
-  const rng = makeSeededRandom(seed);
-  const result = [...items];
-  for (let index = result.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(rng() * (index + 1));
-    [result[index], result[swapIndex]] = [result[swapIndex], result[index]];
-  }
-  return result;
-}
-
 function sequenceOk(sequence: HandTrialSpec[]): boolean {
   let handRun = 1;
   let stimRun = 1;
@@ -79,15 +61,15 @@ function sequenceOk(sequence: HandTrialSpec[]): boolean {
   return true;
 }
 
-function shuffleWithConstraints(items: HandTrialSpec[], seed: number): HandTrialSpec[] {
+function shuffleWithConstraints(items: HandTrialSpec[], rng: PythonRandom): HandTrialSpec[] {
   let candidate = [...items];
   for (let attempt = 0; attempt < 256; attempt += 1) {
-    candidate = shuffle(candidate, seed + attempt * 97);
+    rng.shuffle(candidate);
     if (sequenceOk(candidate)) {
       return candidate;
     }
   }
-  return candidate;
+  throw new Error("No admissible hand sequence found");
 }
 
 function buildUniquePool(): HandTrialSpec[] {
@@ -120,17 +102,12 @@ export function buildTrialSequence(options: {
 }): HandTrialSpec[] {
   const pool = buildUniquePool();
   const blockSeed = Number(options.seed) + Number(options.blockIdx) * 1009;
-  const shuffledPool = shuffleWithConstraints(pool, blockSeed);
-  let chosen: HandTrialSpec[];
-  if (options.trialCount <= shuffledPool.length) {
-    chosen = shuffledPool.slice(0, options.trialCount);
-  } else {
-    const expanded: HandTrialSpec[] = [];
-    while (expanded.length < options.trialCount) {
-      expanded.push(...shuffledPool);
-    }
-    chosen = shuffleWithConstraints(expanded.slice(0, options.trialCount), blockSeed + 31);
-  }
+  const rng = new PythonRandom(blockSeed);
+  const extra = options.trialCount % pool.length;
+  let extras = rng.shuffle([...pool]);
+  if (extra === 2) extras = HAND_SIDES.map(side => extras.find(t => t.hand_side===side)!);
+  const repeated = Array.from({length: Math.floor(options.trialCount / pool.length)}, () => pool).flat();
+  const chosen = shuffleWithConstraints([...repeated, ...extras.slice(0,extra)], rng);
 
   return chosen.map((trial, index) => {
     const condition = options.blockIdx === 0 ? "practice" : "test";
@@ -174,10 +151,19 @@ export function buildSessionPlan(settings: Record<string, unknown>): BlockPlan[]
     });
   }
 
+  const keys = [settings.left_key,settings.right_key,settings.continue_key];
+  if (Number(settings.total_trials) !== practiceTrials + testSeriesCount * testTrialsPerSeries ||
+      Number(settings.total_blocks) !== blocks.length || String(settings.conditions)!=="practice,test" ||
+      new Set(keys).size!==3 || !keys.every(k => (settings.key_list as unknown[]).includes(k))) {
+    throw new Error("Inconsistent trial counts, conditions or key mapping");
+  }
+  for (const block of blocks) for (const t of block.trials) {
+    t.correct_key = String(t.hand_side === "left" ? settings.left_key : settings.right_key);
+  }
   return blocks;
 }
 
-export function summarizeTrials(trials: Array<Record<string, unknown>>): Record<string, number> {
+export function summarizeTrials(trials: Array<Record<string, unknown>>) {
   const responded = trials.filter((trial) => Boolean(trial.responded));
   const correct = trials.filter((trial) => Boolean(trial.response_correct));
   const rts = trials
@@ -187,8 +173,8 @@ export function summarizeTrials(trials: Array<Record<string, unknown>>): Record<
     n_trials: trials.length,
     n_responded: responded.length,
     n_correct: correct.length,
-    accuracy: trials.length > 0 ? correct.length / trials.length : 0,
-    mean_correct_rt_ms: rts.length > 0 ? (rts.reduce((sum, value) => sum + value, 0) / rts.length) * 1000 : 0,
+    accuracy: trials.length > 0 ? (100*correct.length/trials.length).toFixed(1)+"%" : "—",
+    mean_correct_rt_ms: rts.length > 0 ? Math.round(1000*rts.reduce((sum, value) => sum + value, 0)/rts.length)+" 毫秒" : "—",
     timeout_count: trials.filter((trial) => Boolean(trial.timed_out)).length
   };
 }

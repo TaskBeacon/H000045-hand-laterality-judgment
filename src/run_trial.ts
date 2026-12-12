@@ -1,6 +1,7 @@
 import {
   TrialBuilder,
   set_trial_context,
+  resolve_deadline,
   type StimBank,
   type TaskSettings
 } from "psyflow-web";
@@ -24,24 +25,6 @@ type RunTrialOptions = {
   blockIdx: number;
 };
 
-function numberSetting(settings: HandSettings, key: string, fallback: number): number {
-  const parsed = Number(settings[key]);
-  return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function buildItiDuration(settings: HandSettings, trialId: number | string): number {
-  const min = numberSetting(settings, "iti_min_duration", 0.5);
-  const max = numberSetting(settings, "iti_max_duration", min);
-  if (max <= min) {
-    return Math.max(0, min);
-  }
-  const idNumber = Number(trialId);
-  const seed = Number(settings.overall_seed ?? 45045) + (Number.isFinite(idNumber) ? idNumber : 0) * 31;
-  const x = Math.sin(seed) * 10000;
-  const unit = x - Math.floor(x);
-  return min + unit * (max - min);
-}
-
 export function runTrial(
   trial: TrialBuilder,
   trialSpec: HandTrialSpec,
@@ -54,16 +37,13 @@ export function runTrial(
   const leftKey = String(settings.left_key ?? "f").trim().toLowerCase();
   const rightKey = String(settings.right_key ?? "j").trim().toLowerCase();
   const validResponseKeys = [leftKey, rightKey];
-  const correctKey =
-    trialSpec.correct_key && validResponseKeys.includes(trialSpec.correct_key)
-      ? trialSpec.correct_key
-      : trialSpec.hand_side === "left"
-        ? leftKey
-        : rightKey;
-  const fixationDuration = numberSetting(settings, "fixation_duration", 2.0);
-  const responseDeadline = numberSetting(settings, "response_deadline", 8.0);
-  const feedbackDuration = numberSetting(settings, "practice_feedback_duration", 0.8);
-  const itiDuration = buildItiDuration(settings, trial.trial_id);
+  const correctKey = trialSpec.correct_key;
+  const demo = settings.preview_mode === "demo";
+  const triggers = settings.triggers as Record<string,number>;
+  const fixationDuration = demo ? 0.2 : Number(settings.fixation_duration);
+  const responseDeadline = demo ? 1.5 : Number(settings.response_deadline);
+  const feedbackDuration = demo ? 0.35 : Number(settings.practice_feedback_duration);
+  const itiDuration = demo ? 0.2 : [Number(settings.iti_min_duration), Number(settings.iti_max_duration)];
   const previewStimulusName = trialSpec.stimulus_name;
 
   trial.setTrialState("block_id", blockId);
@@ -80,7 +60,9 @@ export function runTrial(
   trial.setTrialState("stimulus_preview_name", previewStimulusName);
   trial.setTrialState("trial_tag", trialSpec.trial_tag);
   trial.setTrialState("correct_key", correctKey);
-  trial.setTrialState("iti_duration", itiDuration);
+  trial.setTrialState("subject_id",settings.subject_id);
+  trial.setTrialState("run_mode",demo ? "demo" : "human");
+  trial.setTrialState("schedule_seed",Number(settings.overall_seed)+blockIdx*1009);
 
   const fixation = trial.unit(`${blockKind}_fixation`).addStim(options.stimBank.get("fixation"));
   set_trial_context(fixation, {
@@ -100,7 +82,7 @@ export function runTrial(
     },
     stim_id: "fixation"
   });
-  fixation.show({ duration: fixationDuration });
+  fixation.show({ duration: fixationDuration, onset_trigger: triggers.fixation_onset });
 
   const response = trial.unit("response_window").addStim(
     options.stimBank.rebuild(trialSpec.stimulus_name, {
@@ -131,6 +113,9 @@ export function runTrial(
     keys: validResponseKeys,
     correct_keys: [correctKey],
     duration: responseDeadline,
+    onset_trigger: triggers.stimulus_onset,
+    response_trigger: { [leftKey]: triggers.response_left, [rightKey]: triggers.response_right },
+    timeout_trigger: triggers.response_timeout,
     terminate_on_response: true
   });
 
@@ -163,14 +148,21 @@ export function runTrial(
       },
       stim_id: "practice_feedback"
     });
-    feedback.show({ duration: feedbackDuration });
+    feedback.show({
+      duration: feedbackDuration,
+      onset_trigger: snapshot => {
+        const key = String(snapshot.units.response_window?.response ?? "");
+        return !validResponseKeys.includes(key) ? triggers.feedback_timeout_onset :
+          key === correctKey ? triggers.feedback_correct_onset : triggers.feedback_incorrect_onset;
+      }
+    });
   }
 
-  const iti = trial.unit("iti").addStim(options.stimBank.get("fixation"));
+  const iti = trial.unit("iti").addStim(options.stimBank.get("blank_iti"));
   set_trial_context(iti, {
     trial_id: trial.trial_id,
     phase: "iti",
-    deadline_s: itiDuration,
+    deadline_s: resolve_deadline(itiDuration),
     valid_keys: [],
     block_id: blockId,
     condition_id: trialSpec.trial_tag,
@@ -182,16 +174,16 @@ export function runTrial(
       orientation_label: trialSpec.orientation_label,
       trial_in_block: trialSpec.trial_index_in_block
     },
-    stim_id: "fixation"
+    stim_id: "blank_iti"
   });
-  iti.show({ duration: itiDuration });
+  iti.show({ duration: itiDuration, onset_trigger: triggers.iti_onset });
 
   trial.finalize((snapshot, _runtime, helpers) => {
     const responseState = snapshot.units.response_window ?? {};
     const responseKey = String(responseState.response ?? "").trim().toLowerCase();
     const responded = validResponseKeys.includes(responseKey);
     const responseRt =
-      typeof responseState.rt === "number" && Number.isFinite(responseState.rt)
+      responded && typeof responseState.rt === "number" && Number.isFinite(responseState.rt)
         ? responseState.rt
         : null;
     const responseCorrect = responded && responseKey === correctKey;
@@ -210,9 +202,6 @@ export function runTrial(
     helpers.setTrialState("response_correct", responseCorrect);
     helpers.setTrialState("timed_out", !responded);
     helpers.setTrialState("feedback_kind", feedbackKind);
-    helpers.setTrialState("response_window_response", responded ? responseKey : "");
-    helpers.setTrialState("response_window_rt", responseRt);
-    helpers.setTrialState("response_window_key_press", responded ? responseKey : "");
   });
 
   return trial;

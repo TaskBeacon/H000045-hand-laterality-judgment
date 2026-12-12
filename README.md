@@ -28,7 +28,9 @@ This HTML companion mirrors `T000045-hand-laterality-judgment`. Participants jud
 
 ## Browser Notes
 
-Hand image assets are preserved in `assets/`. Fullscreen, preflight, force quit, and export controls are handled by the shared `psyflow-web` runner. The notification workflow is included and expects `TASKBEACON_ORG_DISPATCH_TOKEN` with access to `TaskBeacon/psyflow-web` and `Contents: Read and write`.
+The four grayscale stimuli in [assets/hlj](assets/README.md) are synthetic and presented at 310 × 310 logical pixels. The demo uses the entire 210-trial schedule with 0.2 s fixation and blank interval, 1.5 s response deadline and 0.35 s practice feedback. Human mode uses 2 s fixation, an 8 s response deadline, 0.8 s practice feedback and a 0.5–1 s blank interval. Exclude practice rows when scoring. Timeouts count as incorrect and have no RT. Correct RT is measured in seconds. Each group uses seed 45045 plus 1009 times the zero-based block index.
+
+ Fullscreen, preflight, force quit, and export controls are handled by the shared `psyflow-web` runner. The notification workflow is included and expects `TASKBEACON_ORG_DISPATCH_TOKEN` with access to `TaskBeacon/psyflow-web` and `Contents: Read and write`.
 
 ## Run
 

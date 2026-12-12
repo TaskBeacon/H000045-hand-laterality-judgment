@@ -81,32 +81,40 @@ stimuli:
     height: 48
     pos: [0, 0]
 
+  blank_iti:
+    type: text
+    text: " "
+    color: white
+    font: SimHei
+    height: 24
+    pos: [0, 0]
+
   hand_back_left:
     type: image
-    image: ../assets/hand_back_left.png
+    image: assets/hlj/hand_back_left.png
     pos: [0, 0]
-    size: [420, 280]
+    size: [310, 310]
     units: pix
 
   hand_back_right:
     type: image
-    image: ../assets/hand_back_right.png
+    image: assets/hlj/hand_back_right.png
     pos: [0, 0]
-    size: [420, 280]
+    size: [310, 310]
     units: pix
 
   hand_palm_left:
     type: image
-    image: ../assets/hand_palm_left.png
+    image: assets/hlj/hand_palm_left.png
     pos: [0, 0]
-    size: [420, 280]
+    size: [310, 310]
     units: pix
 
   hand_palm_right:
     type: image
-    image: ../assets/hand_palm_right.png
+    image: assets/hlj/hand_palm_right.png
     pos: [0, 0]
-    size: [420, 280]
+    size: [310, 310]
     units: pix
 
   instruction_text:
@@ -114,11 +122,11 @@ stimuli:
     font: SimHei
     text: |-
       你将看到不同角度的手图片。
-      请判断图片中的手是左手还是右手，而不是判断朝向。
+      请判断图片中的手是左手还是右手，无需报告朝向。
       按 {left_key} 选择左手，按 {right_key} 选择右手。
 
       先完成 {practice_trials} 次练习，再完成 {test_series_count} 个正式区块。
-      每个正式区块包含 {test_trials_per_series} 次试次。
+      每个正式区块包含 {test_trials_per_series} 题。
 
       准备好后请按空格键开始。
     color: white
@@ -143,8 +151,8 @@ stimuli:
     text: |-
       正式区块 {block_num}/{total_blocks} 结束。
 
-      本区块正确率：{accuracy:.1%}
-      平均反应时：{mean_rt_ms:.0f} 毫秒
+      本区块正确率：{accuracy}
+      正确反应平均用时：{mean_rt_ms}
       漏答次数：{timeout_count}
 
       按空格键继续。
@@ -183,9 +191,9 @@ stimuli:
     text: |-
       任务结束。
 
-      总试次：{total_trials}
-      整体正确率：{accuracy:.1%}
-      平均反应时：{mean_rt_ms:.0f} 毫秒
+      正式试次：{total_trials}
+      正式正确率：{accuracy}
+      正确反应平均用时：{mean_rt_ms}
       漏答次数：{timeout_count}
 
       按空格键退出。

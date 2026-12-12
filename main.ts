@@ -52,7 +52,7 @@ function createTextTrial(options: {
     trial_index: -1,
     condition: options.conditionId
   });
-  const unit = trial
+  const unit = trial.excludeFromReduced()
     .unit(options.stimName)
     .addStim(options.stimBank.get_and_format(options.stimName, options.format ?? {}));
   set_trial_context(unit, {
@@ -65,7 +65,7 @@ function createTextTrial(options: {
     task_factors: options.taskFactors ?? {},
     stim_id: options.stimName
   });
-  unit.waitAndContinue({ keys: [continueKey(options.settings)] });
+  unit.waitAndContinue({ keys: [continueKey(options.settings)], onset_trigger: Number((options.settings.triggers as Record<string, number>)[options.phase+"_onset"]) });
   return trial.build();
 }
 
@@ -124,7 +124,7 @@ function createBreakTrial(
     trial_index: -1,
     condition: "test"
   });
-  const unit = trial.unit("block_break_text").addStim((_, runtime) => {
+  const unit = trial.excludeFromReduced().unit("block_break_text").addStim((_, runtime) => {
     const summary = summarizeTrials(
       runtime.getReducedRows().filter((row) => String(row.block_id ?? "") === blockPlan.block_id)
     );
@@ -150,7 +150,7 @@ function createBreakTrial(
     },
     stim_id: "block_break_text"
   });
-  unit.waitAndContinue({ keys: [continueKey(settings)] });
+  unit.waitAndContinue({ keys: [continueKey(settings)], onset_trigger: Number((settings.triggers as Record<string, number>).block_break_onset) });
   return trial.build();
 }
 
@@ -161,8 +161,8 @@ function createGoodbyeTrial(stimBank: StimBank, settings: TaskSettingsView): Com
     trial_index: 9999,
     condition: "good_bye"
   });
-  const unit = trial.unit("good_bye_text").addStim((_, runtime) => {
-    const summary = summarizeTrials(runtime.getReducedRows());
+  const unit = trial.excludeFromReduced().unit("good_bye_text").addStim((_, runtime) => {
+    const summary = summarizeTrials(runtime.getReducedRows().filter(row => row.block_kind === "test"));
     return stimBank.get_and_format("good_bye_text", {
       total_trials: summary.n_trials,
       accuracy: summary.accuracy,
@@ -182,7 +182,7 @@ function createGoodbyeTrial(stimBank: StimBank, settings: TaskSettingsView): Com
     },
     stim_id: "good_bye_text"
   });
-  unit.waitAndContinue({ keys: [continueKey(settings)] });
+  unit.waitAndContinue({ keys: [continueKey(settings)], onset_trigger: Number((settings.triggers as Record<string, number>).good_bye_onset) });
   return trial.build();
 }
 
@@ -211,7 +211,9 @@ function buildTrials(settings: TaskSettingsView, stimBank: StimBank): CompiledTr
       });
       trials.push(trial.build());
     }
-    trials.push(createBreakTrial(stimBank, settings, blockPlan, testBlockNum, totalTestBlocks));
+    if (testBlockNum < totalTestBlocks) {
+      trials.push(createBreakTrial(stimBank, settings, blockPlan, testBlockNum, totalTestBlocks));
+    }
   }
 
   trials.push(createGoodbyeTrial(stimBank, settings));
@@ -224,6 +226,20 @@ export async function main(root: HTMLElement): Promise<unknown> {
   settings.triggers = parsed.trigger_config;
 
   const subInfo = new SubInfo(parsed.subform_config);
+  const images = {
+    hand_back_left: new URL("./assets/hlj/hand_back_left.png",import.meta.url).href,
+    hand_back_right: new URL("./assets/hlj/hand_back_right.png",import.meta.url).href,
+    hand_palm_left: new URL("./assets/hlj/hand_palm_left.png",import.meta.url).href,
+    hand_palm_right: new URL("./assets/hlj/hand_palm_right.png",import.meta.url).href
+  };
+  await Promise.all(Object.entries(images).map(async ([name,url]) => {
+    const spec = parsed.stim_config[name];
+    if (spec?.type !== "image") throw new Error("Missing hand image: "+name);
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    spec.image = url;
+  }));
   const stimBank = new StimBank(parsed.stim_config);
 
   if (Boolean(settings.voice_enabled)) {
